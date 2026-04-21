@@ -1,34 +1,111 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { DetectionBox } from "@/lib/types";
+import type { RefObject } from "react";
+import type { DetectionBox, GestureState, HandLandmarks } from "@/lib/types";
 
 interface DetectionCanvasProps {
   boxes: DetectionBox[];
-  videoWidth: number;
-  videoHeight: number;
+  handLandmarks: HandLandmarks[];
+  gestureState: GestureState;
+  videoRef: RefObject<HTMLVideoElement | null>;
 }
 
-const RED = "rgba(239, 68, 68, 0.8)";
-const RED_DIM = "rgba(239, 68, 68, 0.25)";
-const FONT = "10px monospace";
+const BOX_STROKE = "rgba(255, 255, 255, 0.92)";
+const LABEL_FILL = "#0035e8";
+const LABEL_TEXT = "rgba(255, 255, 255, 0.98)";
+const HAND_IDLE = "rgba(86, 136, 255, 0.5)";
+const HAND_ACTIVE = "rgba(255, 255, 255, 0.98)";
+const HAND_GLOW = "rgba(0, 53, 232, 0.5)";
 const LABEL_FONT = "8px monospace";
+const HAND_CONNECTIONS = [
+  [0, 1],
+  [1, 2],
+  [2, 3],
+  [3, 4],
+  [0, 5],
+  [5, 6],
+  [6, 7],
+  [7, 8],
+  [5, 9],
+  [9, 10],
+  [10, 11],
+  [11, 12],
+  [9, 13],
+  [13, 14],
+  [14, 15],
+  [15, 16],
+  [13, 17],
+  [17, 18],
+  [18, 19],
+  [19, 20],
+  [0, 17],
+] as const;
+
+interface VideoMapping {
+  offsetX: number;
+  offsetY: number;
+  renderW: number;
+  renderH: number;
+}
+
+function getVideoMapping(
+  width: number,
+  height: number,
+  videoWidth: number,
+  videoHeight: number
+): VideoMapping {
+  const videoAspect = videoWidth / videoHeight;
+  const screenAspect = width / height;
+
+  if (videoAspect > screenAspect) {
+    const renderH = height;
+    const renderW = height * videoAspect;
+    return {
+      offsetX: (width - renderW) / 2,
+      offsetY: 0,
+      renderW,
+      renderH,
+    };
+  }
+
+  const renderW = width;
+  const renderH = width / videoAspect;
+  return {
+    offsetX: 0,
+    offsetY: (height - renderH) / 2,
+    renderW,
+    renderH,
+  };
+}
+
+function mapPoint(x: number, y: number, mapping: VideoMapping) {
+  return {
+    x: mapping.offsetX + (1 - x) * mapping.renderW,
+    y: mapping.offsetY + y * mapping.renderH,
+  };
+}
 
 export function DetectionCanvas({
   boxes,
-  videoWidth,
-  videoHeight,
+  handLandmarks,
+  gestureState,
+  videoRef,
 }: DetectionCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Match canvas to display size
+    const videoWidth = video.videoWidth;
+    const videoHeight = video.videoHeight;
+    if (videoWidth === 0 || videoHeight === 0) return;
+
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
     canvas.width = rect.width * dpr;
@@ -40,99 +117,110 @@ export function DetectionCanvas({
 
     ctx.clearRect(0, 0, w, h);
 
-    if (boxes.length === 0 || videoWidth === 0 || videoHeight === 0) return;
-
-    // Video is mirrored and object-cover, so we need to compute the mapping
-    // object-cover: scale to fill, then center-crop
-    const videoAspect = videoWidth / videoHeight;
-    const screenAspect = w / h;
-
-    let renderW: number, renderH: number, offsetX: number, offsetY: number;
-
-    if (videoAspect > screenAspect) {
-      // Video is wider — height fills, width is cropped
-      renderH = h;
-      renderW = h * videoAspect;
-      offsetX = (w - renderW) / 2;
-      offsetY = 0;
-    } else {
-      // Video is taller — width fills, height is cropped
-      renderW = w;
-      renderH = w / videoAspect;
-      offsetX = 0;
-      offsetY = (h - renderH) / 2;
-    }
+    const mapping = getVideoMapping(w, h, videoWidth, videoHeight);
+    const handActive =
+      gestureState === "holding" || gestureState === "triggered";
 
     for (const box of boxes) {
       if (!box.visible) continue;
 
-      // Landmarks are normalized 0..1, mirror X for selfie camera
       const mirroredX = 1 - box.x - box.width;
+      const bx = mapping.offsetX + mirroredX * mapping.renderW;
+      const by = mapping.offsetY + box.y * mapping.renderH;
+      const bw = box.width * mapping.renderW;
+      const bh = box.height * mapping.renderH;
 
-      const bx = offsetX + mirroredX * renderW;
-      const by = offsetY + box.y * renderH;
-      const bw = box.width * renderW;
-      const bh = box.height * renderH;
-
-      // Draw bounding box
-      ctx.strokeStyle = RED;
-      ctx.lineWidth = 1.5;
+      ctx.save();
+      ctx.strokeStyle = BOX_STROKE;
+      ctx.lineWidth = 1.75;
+      ctx.shadowColor = "rgba(255, 255, 255, 0.22)";
+      ctx.shadowBlur = 10;
       ctx.strokeRect(bx, by, bw, bh);
 
-      // Corner accents (thicker, shorter lines at each corner)
-      const cornerLen = Math.min(12, bw * 0.15, bh * 0.15);
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = RED;
+      const cornerLen = Math.min(20, bw * 0.2, bh * 0.2);
+      ctx.lineWidth = 2.8;
 
-      // Top-left
       ctx.beginPath();
       ctx.moveTo(bx, by + cornerLen);
       ctx.lineTo(bx, by);
       ctx.lineTo(bx + cornerLen, by);
       ctx.stroke();
 
-      // Top-right
       ctx.beginPath();
       ctx.moveTo(bx + bw - cornerLen, by);
       ctx.lineTo(bx + bw, by);
       ctx.lineTo(bx + bw, by + cornerLen);
       ctx.stroke();
 
-      // Bottom-left
       ctx.beginPath();
       ctx.moveTo(bx, by + bh - cornerLen);
       ctx.lineTo(bx, by + bh);
       ctx.lineTo(bx + cornerLen, by + bh);
       ctx.stroke();
 
-      // Bottom-right
       ctx.beginPath();
       ctx.moveTo(bx + bw - cornerLen, by + bh);
       ctx.lineTo(bx + bw, by + bh);
       ctx.lineTo(bx + bw, by + bh - cornerLen);
       ctx.stroke();
 
-      // Label tag background
-      ctx.lineWidth = 1;
-      const labelText = `${box.label}  ${box.code}`;
+      const labelText = box.label;
       ctx.font = LABEL_FONT;
       const textWidth = ctx.measureText(labelText).width;
-      const labelPadX = 4;
-      const labelH = 14;
+      const labelPadX = 6;
+      const labelH = 18;
+      const labelW = textWidth + labelPadX * 2 + 12;
 
-      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-      ctx.fillRect(bx, by - labelH, textWidth + labelPadX * 2, labelH);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = LABEL_FILL;
+      ctx.fillRect(bx, by - labelH - 6, labelW, labelH);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+      ctx.fillRect(bx + 6, by - labelH, 4, 4);
 
-      // Label left accent bar
-      ctx.fillStyle = RED;
-      ctx.fillRect(bx, by - labelH, 2, labelH);
-
-      // Label text
-      ctx.fillStyle = RED;
-      ctx.font = LABEL_FONT;
-      ctx.fillText(labelText, bx + labelPadX + 2, by - 4);
+      ctx.fillStyle = LABEL_TEXT;
+      ctx.fillText(labelText, bx + 16, by - 10);
+      ctx.restore();
     }
-  }, [boxes, videoWidth, videoHeight]);
+
+    if (handLandmarks.length === 0) return;
+
+    ctx.save();
+    ctx.strokeStyle = handActive ? HAND_ACTIVE : HAND_IDLE;
+    ctx.fillStyle = handActive ? HAND_ACTIVE : HAND_IDLE;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.lineWidth = handActive ? 3 : 1.8;
+    ctx.shadowColor = handActive ? HAND_GLOW : "transparent";
+    ctx.shadowBlur = handActive ? 14 : 0;
+
+    for (const hand of handLandmarks) {
+      for (const [startIndex, endIndex] of HAND_CONNECTIONS) {
+        const start = hand[startIndex];
+        const end = hand[endIndex];
+        if (!start || !end) continue;
+
+        const from = mapPoint(start.x, start.y, mapping);
+        const to = mapPoint(end.x, end.y, mapping);
+
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+      }
+
+      for (let index = 0; index < hand.length; index++) {
+        const landmark = hand[index];
+        const point = mapPoint(landmark.x, landmark.y, mapping);
+        const radius = index === 0 ? 4 : handActive ? 3.4 : 2.6;
+
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }, [boxes, gestureState, handLandmarks, videoRef]);
 
   return (
     <canvas

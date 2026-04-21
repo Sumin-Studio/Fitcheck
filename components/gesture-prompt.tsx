@@ -10,121 +10,77 @@ interface GesturePromptProps {
   poseReady: boolean;
 }
 
+function PeaceIcon({ state }: { state: GestureState }) {
+  const active = state === "detecting" || state === "holding" || state === "triggered";
+  const color = active ? "#0035e8" : "rgba(255,255,255,0.42)";
+
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <circle cx="10" cy="10" r="9" stroke={color} strokeWidth="1.8" />
+      <line x1="10" y1="1" x2="10" y2="19" stroke={color} strokeWidth="1.8" />
+      <line x1="10" y1="10" x2="3.6" y2="16.4" stroke={color} strokeWidth="1.8" />
+      <line x1="10" y1="10" x2="16.4" y2="16.4" stroke={color} strokeWidth="1.8" />
+    </svg>
+  );
+}
+
 export function GesturePrompt({
   gestureState,
   holdProgress,
   onFallbackCapture,
   poseReady,
 }: GesturePromptProps) {
-  const radius = 40;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - holdProgress);
+  const labelColor =
+    gestureState === "idle"
+      ? "text-foreground/54"
+      : gestureState === "detecting"
+        ? "text-primary/72"
+        : "text-primary";
+
+  const label =
+    gestureState === "triggered"
+      ? "Scanning"
+      : gestureState === "holding"
+        ? "Hold still..."
+        : gestureState === "detecting"
+          ? "Subject detected"
+          : poseReady
+            ? "Peace sign to scan"
+            : "Initializing scanner...";
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 20 }}
-      className="fixed bottom-16 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-3"
+      initial={{ opacity: 0, x: 20 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 20 }}
+      className="fixed top-24 right-6 z-20 w-56"
     >
-      {/* Progress ring */}
-      <div className="relative w-24 h-24 flex items-center justify-center">
-        <svg
-          className="absolute inset-0 -rotate-90"
-          viewBox="0 0 100 100"
-        >
-          {/* Background ring */}
-          <circle
-            cx="50"
-            cy="50"
-            r={radius}
-            fill="none"
-            stroke="rgba(239,68,68,0.15)"
-            strokeWidth="2"
+      <div className="relative flex flex-col gap-3 border border-white/16 bg-black/30 p-3 backdrop-blur-sm">
+      <div className="flex items-center gap-2">
+        <PeaceIcon state={gestureState} />
+        <span className={`font-mono text-[12px] uppercase tracking-[0.18em] ${labelColor}`}>
+          {label}
+        </span>
+      </div>
+
+      <div className="flex gap-[2px]">
+        {Array.from({ length: 12 }, (_, i) => (
+          <div
+            key={i}
+            className={`h-2 flex-1 transition-colors duration-75 ${
+              i < Math.round(holdProgress * 12) ? "bg-white" : "bg-transparent"
+            }`}
           />
-          {/* Progress ring */}
-          {gestureState === "holding" && (
-            <circle
-              cx="50"
-              cy="50"
-              r={radius}
-              fill="none"
-              stroke="#ef4444"
-              strokeWidth="3"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              strokeLinecap="round"
-              className="transition-all duration-100"
-            />
-          )}
-        </svg>
-
-        {/* Center icon / state */}
-        <div className="relative z-10 flex flex-col items-center">
-          {gestureState === "idle" && (
-            <span className="font-mono text-2xl text-foreground/30">✌</span>
-          )}
-          {gestureState === "detecting" && (
-            <span className="font-mono text-2xl text-primary/60">✌</span>
-          )}
-          {gestureState === "holding" && (
-            <motion.span
-              animate={{ scale: [1, 1.1, 1] }}
-              transition={{ repeat: Infinity, duration: 0.8 }}
-              className="font-mono text-2xl text-primary"
-            >
-              ✌
-            </motion.span>
-          )}
-          {gestureState === "triggered" && (
-            <motion.span
-              initial={{ scale: 1 }}
-              animate={{ scale: [1, 1.3, 0] }}
-              transition={{ duration: 0.4 }}
-              className="font-mono text-2xl text-primary"
-            >
-              ✌
-            </motion.span>
-          )}
-        </div>
+        ))}
       </div>
 
-      {/* Status text */}
-      <div className="text-center">
-        {gestureState === "idle" && !poseReady && (
-          <p className="font-mono text-[9px] text-foreground/30 uppercase tracking-wider">
-            Initializing scanner...
-          </p>
-        )}
-        {gestureState === "idle" && poseReady && (
-          <p className="font-mono text-[9px] text-foreground/40 uppercase tracking-wider">
-            Peace sign to scan
-          </p>
-        )}
-        {gestureState === "detecting" && (
-          <p className="font-mono text-[9px] text-primary/60 uppercase tracking-wider">
-            Subject detected
-          </p>
-        )}
-        {gestureState === "holding" && (
-          <p className="font-mono text-[9px] text-primary uppercase tracking-wider">
-            Hold still...
-          </p>
-        )}
-        {gestureState === "triggered" && (
-          <p className="font-[var(--font-pixel)] text-[8px] text-primary uppercase tracking-wider">
-            SCANNING
-          </p>
-        )}
-      </div>
-
-      {/* Fallback tap button */}
       <button
         onClick={onFallbackCapture}
-        className="font-mono text-[8px] text-foreground/25 hover:text-foreground/50 transition-colors uppercase tracking-wider pointer-events-auto"
+        className="pointer-events-auto self-start font-mono text-[10px] uppercase tracking-[0.18em] text-foreground/26 transition-colors hover:text-foreground/52"
       >
         or tap to scan
       </button>
+      </div>
     </motion.div>
   );
 }

@@ -45,7 +45,7 @@ export async function getGestureRecognizer(): Promise<GestureRecognizer> {
       delegate: "GPU",
     },
     runningMode: "VIDEO",
-    numHands: 1,
+    numHands: 2,
   });
 
   return gestureRecognizer;

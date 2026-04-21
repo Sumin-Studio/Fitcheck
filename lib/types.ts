@@ -1,3 +1,5 @@
+import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
+
 export type AppState = "camera" | "analyzing" | "results";
 
 export interface CategoryResult {
@@ -12,6 +14,7 @@ export interface AnalysisResult {
   overallRank: string;
   overallScore: number;
   overallSummary: string;
+  spokenSummary?: string;
 }
 
 export interface WeatherSnapshot {
@@ -23,17 +26,19 @@ export interface WeatherSnapshot {
 }
 
 export interface VibeProfile {
-  description: string;
-  referenceImages: string[];
+  lookReferenceImages: string[];
+  fitReferenceImages: string[];
+  lookBenchmarkProfile: string | null;
+  fitBenchmarkProfile: string | null;
 }
 
 export const RANK_TIERS = {
-  SS: { min: 90, color: "#fbbf24", label: "LEGENDARY" },
-  S: { min: 80, color: "#a78bfa", label: "ELITE" },
-  A: { min: 70, color: "#ef4444", label: "SOLID" },
-  B: { min: 60, color: "#60a5fa", label: "DECENT" },
-  C: { min: 50, color: "#fb923c", label: "MID" },
-  D: { min: 0, color: "#f87171", label: "ROUGH" },
+  SS: { min: 90, color: "#ffffff", label: "LEGENDARY" },
+  S:  { min: 80, color: "#FFD700", label: "ELITE" },
+  A:  { min: 70, color: "#00FF8A", label: "SOLID" },
+  B:  { min: 60, color: "#00CFFF", label: "DECENT" },
+  C:  { min: 50, color: "#FF9500", label: "MID" },
+  D:  { min: 0,  color: "#FF3B3B", label: "ROUGH" },
 } as const;
 
 export type RankTier = keyof typeof RANK_TIERS;
@@ -49,9 +54,9 @@ export function getRank(score: number): RankTier {
 
 export function calculateOverallScore(categories: CategoryResult[]): number {
   const weights: Record<string, number> = {
-    vibe: 0.5,
-    expensiveness: 0.3,
-    weather: 0.2,
+    looks: 0.35,
+    fit: 0.5,
+    environment: 0.15,
   };
   return Math.round(
     categories.reduce(
@@ -61,7 +66,6 @@ export function calculateOverallScore(categories: CategoryResult[]): number {
   );
 }
 
-// Bounding box for a detected clothing region
 export interface DetectionBox {
   id: string;
   label: string;
@@ -72,5 +76,23 @@ export interface DetectionBox {
   height: number;
   visible: boolean;
 }
+
+export interface CropInsetFrame {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  connectorX: number;
+  connectorY: number;
+}
+
+export interface CropInsetDescriptor {
+  id: string;
+  label: string;
+  code: string;
+  frame: CropInsetFrame;
+}
+
+export type HandLandmarks = NormalizedLandmark[];
 
 export type GestureState = "idle" | "detecting" | "holding" | "triggered";
