@@ -7,10 +7,10 @@ import type { GestureRecognizerResult } from "@mediapipe/tasks-vision";
 export function isVictoryGesture(result: GestureRecognizerResult): boolean {
   if (!result.gestures || result.gestures.length === 0) return false;
 
-  const topGesture = result.gestures[0]?.[0];
-  if (!topGesture) return false;
-
-  return (
-    topGesture.categoryName === "Victory" && topGesture.score >= 0.65
+  return result.gestures.some((handGestures) =>
+    handGestures.some(
+      (gesture) =>
+        gesture.categoryName === "Victory" && gesture.score >= 0.65
+    )
   );
 }

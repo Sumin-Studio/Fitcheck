@@ -2,28 +2,25 @@
 
 import { useRef, useEffect, useState } from "react";
 import type { RefObject } from "react";
-import type { DetectionBox } from "@/lib/types";
+import type { CropInsetDescriptor, DetectionBox } from "@/lib/types";
 
 interface CropInsetsProps {
   boxes: DetectionBox[];
+  insets: CropInsetDescriptor[];
   videoRef: RefObject<HTMLVideoElement | null>;
 }
 
 interface CropData {
   id: string;
   label: string;
-  code: string;
   dataUrl: string;
 }
 
-/**
- * Renders zoomed crop thumbnails of detected clothing regions.
- * Extracts pixels from the live video element.
- */
-export function CropInsets({ boxes, videoRef }: CropInsetsProps) {
+export function CropInsets({ boxes, insets, videoRef }: CropInsetsProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [crops, setCrops] = useState<CropData[]>([]);
   const rafRef = useRef<number | null>(null);
+  const timeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!canvasRef.current) {
@@ -37,7 +34,7 @@ export function CropInsets({ boxes, videoRef }: CropInsetsProps) {
 
       const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!video || !canvas || video.readyState < 2 || boxes.length === 0) {
+      if (!video || !canvas || video.readyState < 2 || insets.length === 0) {
         rafRef.current = requestAnimationFrame(extractCrops);
         return;
       }
@@ -52,29 +49,28 @@ export function CropInsets({ boxes, videoRef }: CropInsetsProps) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
 
-      const newCrops: CropData[] = [];
+      const boxMap = new Map(boxes.map((box) => [box.id, box]));
+      const nextCrops: CropData[] = [];
 
-      for (const box of boxes) {
-        if (!box.visible) continue;
+      for (const inset of insets) {
+        const box = boxMap.get(inset.id);
+        if (!box || !box.visible) continue;
 
-        // Landmarks are normalized. Mirror X for selfie.
         const sx = (1 - box.x - box.width) * vw;
         const sy = box.y * vh;
         const sw = box.width * vw;
         const sh = box.height * vh;
 
-        // Skip tiny or out-of-bounds regions
         if (sw < 20 || sh < 20) continue;
 
-        const cropSize = 80;
-        canvas.width = cropSize;
-        canvas.height = cropSize;
+        const cropWidth = Math.round(inset.frame.width);
+        const cropHeight = Math.round(inset.frame.height);
+        canvas.width = cropWidth;
+        canvas.height = cropHeight;
 
-        ctx.clearRect(0, 0, cropSize, cropSize);
-
-        // Draw mirrored crop (video is selfie-mirrored)
+        ctx.clearRect(0, 0, cropWidth, cropHeight);
         ctx.save();
-        ctx.translate(cropSize, 0);
+        ctx.translate(cropWidth, 0);
         ctx.scale(-1, 1);
         ctx.drawImage(
           video,
@@ -84,23 +80,21 @@ export function CropInsets({ boxes, videoRef }: CropInsetsProps) {
           Math.min(sh, vh - sy),
           0,
           0,
-          cropSize,
-          cropSize
+          cropWidth,
+          cropHeight
         );
         ctx.restore();
 
-        newCrops.push({
-          id: box.id,
-          label: box.label,
-          code: box.code,
-          dataUrl: canvas.toDataURL("image/jpeg", 0.6),
+        nextCrops.push({
+          id: inset.id,
+          label: inset.label,
+          dataUrl: canvas.toDataURL("image/jpeg", 0.72),
         });
       }
 
-      setCrops(newCrops);
+      setCrops(nextCrops);
 
-      // Update crops at ~5fps
-      setTimeout(() => {
+      timeoutRef.current = window.setTimeout(() => {
         if (running) {
           rafRef.current = requestAnimationFrame(extractCrops);
         }
@@ -112,38 +106,46 @@ export function CropInsets({ boxes, videoRef }: CropInsetsProps) {
     return () => {
       running = false;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
     };
-  }, [boxes, videoRef]);
+  }, [boxes, insets, videoRef]);
 
-  if (crops.length === 0) return null;
+  if (crops.length === 0 || insets.length === 0) return null;
+
+  const cropMap = new Map(crops.map((crop) => [crop.id, crop]));
 
   return (
-    <div className="fixed top-14 left-3 z-[15] flex flex-col gap-2 pointer-events-none">
-      {crops.map((crop) => (
-        <div key={crop.id} className="relative">
-          {/* Thumbnail */}
-          <div className="w-16 h-16 border border-primary/60 overflow-hidden relative">
-            <img
-              src={crop.dataUrl}
-              alt={crop.label}
-              className="w-full h-full object-cover"
-            />
-            {/* Scanline overlay on thumbnail */}
-            <div className="absolute inset-0 bg-gradient-to-b from-transparent via-primary/5 to-transparent" />
-          </div>
+    <div className="fixed inset-0 z-[15] pointer-events-none">
+      {insets.map((inset) => {
+        const crop = cropMap.get(inset.id);
+        if (!crop) return null;
 
-          {/* Label tag */}
-          <div className="flex items-center gap-1 mt-0.5">
-            <div className="w-1 h-1 bg-primary/80" />
-            <span className="font-mono text-[7px] text-primary/70 uppercase tracking-wider">
-              {crop.label}
-            </span>
-            <span className="font-mono text-[6px] text-foreground/30">
-              {crop.code}
-            </span>
+        return (
+          <div
+            key={inset.id}
+            className="absolute flex flex-col"
+            style={{ left: inset.frame.x, top: inset.frame.y }}
+          >
+            <div
+              className="relative overflow-hidden border border-white/90"
+              style={{ width: inset.frame.width, height: inset.frame.width }}
+            >
+              <img
+                src={crop.dataUrl}
+                alt={crop.label}
+                className="h-full w-full object-cover object-center"
+              />
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 self-start bg-[#0035e8]/70 px-2 py-0.5">
+              <div className="h-1.5 w-1.5 bg-white/40" />
+              <span className="font-mono text-[8px] uppercase tracking-[0.26em] text-white">
+                {crop.label}
+              </span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

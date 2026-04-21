@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { PoseLandmarker } from "@mediapipe/tasks-vision";
 import type { DetectionBox } from "@/lib/types";
@@ -12,62 +12,66 @@ interface UsePoseDetectionOptions {
   enabled: boolean;
 }
 
-export function usePoseDetection({ videoRef, enabled }: UsePoseDetectionOptions) {
+export function usePoseDetection({
+  videoRef,
+  enabled,
+}: UsePoseDetectionOptions) {
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(-1);
-  const [boxes, setBoxes] = useState<DetectionBox[]>([]);
-  const [ready, setReady] = useState(false);
+  const frameCountRef = useRef(0);
   const boxesRef = useRef<DetectionBox[]>([]);
 
-  // Throttle setState to ~15fps to avoid excessive re-renders
-  const frameCountRef = useRef(0);
+  const [boxes, setBoxes] = useState<DetectionBox[]>([]);
+  const [ready, setReady] = useState(false);
 
-  const detect = useCallback(() => {
-    const video = videoRef.current;
-    const landmarker = landmarkerRef.current;
-
-    if (!video || !landmarker || video.readyState < 2) {
-      rafRef.current = requestAnimationFrame(detect);
+  useEffect(() => {
+    if (!enabled) {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       return;
     }
 
-    const now = performance.now();
-    // MediaPipe requires strictly increasing timestamps
-    if (now <= lastTimeRef.current) {
-      rafRef.current = requestAnimationFrame(detect);
-      return;
-    }
-    lastTimeRef.current = now;
+    let cancelled = false;
 
-    try {
-      const result = landmarker.detectForVideo(video, now);
-      if (result.landmarks && result.landmarks.length > 0) {
-        const newBoxes = landmarksToBoxes(result.landmarks[0]);
-        boxesRef.current = newBoxes;
+    function detect() {
+      const video = videoRef.current;
+      const landmarker = landmarkerRef.current;
 
-        // Update state every 2nd frame (~15fps visual updates)
-        frameCountRef.current++;
-        if (frameCountRef.current % 2 === 0) {
-          setBoxes(newBoxes);
-        }
-      } else {
-        if (boxesRef.current.length > 0) {
+      if (!video || !landmarker || video.readyState < 2) {
+        rafRef.current = requestAnimationFrame(detect);
+        return;
+      }
+
+      const now = performance.now();
+      if (now <= lastTimeRef.current) {
+        rafRef.current = requestAnimationFrame(detect);
+        return;
+      }
+      lastTimeRef.current = now;
+
+      try {
+        const result = landmarker.detectForVideo(video, now);
+        if (result.landmarks && result.landmarks.length > 0) {
+          const nextBoxes = landmarksToBoxes(result.landmarks[0]);
+          boxesRef.current = nextBoxes;
+
+          frameCountRef.current++;
+          if (frameCountRef.current % 2 === 0) {
+            setBoxes(nextBoxes);
+          }
+        } else if (boxesRef.current.length > 0) {
           boxesRef.current = [];
           setBoxes([]);
         }
+      } catch {
+        // MediaPipe can throw on invalid frames; skip that frame.
       }
-    } catch {
-      // MediaPipe can throw on invalid frames; just skip
+
+      rafRef.current = requestAnimationFrame(detect);
     }
-
-    rafRef.current = requestAnimationFrame(detect);
-  }, [videoRef]);
-
-  useEffect(() => {
-    if (!enabled) return;
-
-    let cancelled = false;
 
     async function init() {
       try {
@@ -76,8 +80,8 @@ export function usePoseDetection({ videoRef, enabled }: UsePoseDetectionOptions)
         landmarkerRef.current = landmarker;
         setReady(true);
         rafRef.current = requestAnimationFrame(detect);
-      } catch (err) {
-        console.warn("PoseLandmarker failed to load:", err);
+      } catch (error) {
+        console.warn("PoseLandmarker failed to load:", error);
       }
     }
 
@@ -90,7 +94,7 @@ export function usePoseDetection({ videoRef, enabled }: UsePoseDetectionOptions)
         rafRef.current = null;
       }
     };
-  }, [enabled, detect]);
+  }, [enabled, videoRef]);
 
   return { boxes, ready };
 }

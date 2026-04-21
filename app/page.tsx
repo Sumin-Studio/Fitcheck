@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { AnimatePresence } from "framer-motion";
 import type { AppState, AnalysisResult, VibeProfile } from "@/lib/types";
 import { getMockAnalysis } from "@/lib/mock-data";
+import { getCropInsetDescriptors } from "@/lib/crop-insets";
 import { useCamera } from "@/hooks/use-camera";
 import { usePoseDetection } from "@/hooks/use-pose-detection";
 import { useGestureDetection } from "@/hooks/use-gesture-detection";
@@ -17,46 +18,193 @@ import { ResultsHud } from "@/components/results-hud";
 import { VibeSettings } from "@/components/vibe-settings";
 
 const STORAGE_KEY = "fitcheck-vibe-profile";
+const CAPTURE_MAX_DIMENSION = 768;
+
+function captureFrame(video: HTMLVideoElement) {
+  const sourceWidth = video.videoWidth;
+  const sourceHeight = video.videoHeight;
+
+  if (!sourceWidth || !sourceHeight) {
+    return null;
+  }
+
+  const scale = Math.min(
+    1,
+    CAPTURE_MAX_DIMENSION / Math.max(sourceWidth, sourceHeight)
+  );
+  const width = Math.max(1, Math.round(sourceWidth * scale));
+  const height = Math.max(1, Math.round(sourceHeight * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return null;
+  }
+
+  context.drawImage(video, 0, 0, width, height);
+  return canvas.toDataURL("image/jpeg", 0.76);
+}
+
+async function requestAnalysis(
+  imageDataUrl: string,
+  profile: VibeProfile
+): Promise<AnalysisResult> {
+  const response = await fetch("/api/analyze", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      imageDataUrl,
+      profile,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+
+  const payload = (await response.json()) as { result?: AnalysisResult };
+
+  if (!payload.result) {
+    throw new Error("Analysis response missing result payload.");
+  }
+
+  return payload.result;
+}
+
+async function requestBenchmarkProfiles(
+  profile: Pick<VibeProfile, "lookReferenceImages" | "fitReferenceImages">
+): Promise<Pick<VibeProfile, "lookBenchmarkProfile" | "fitBenchmarkProfile">> {
+  const response = await fetch("/api/benchmark-profiles", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ profile }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+
+  const payload = (await response.json()) as {
+    profile?: Pick<VibeProfile, "lookBenchmarkProfile" | "fitBenchmarkProfile">;
+  };
+
+  if (!payload.profile) {
+    throw new Error("Benchmark profile response missing payload.");
+  }
+
+  return payload.profile;
+}
 
 function loadVibeProfile(): VibeProfile {
-  if (typeof window === "undefined") return { description: "", referenceImages: [] };
+  if (typeof window === "undefined") {
+    return {
+      lookReferenceImages: [],
+      fitReferenceImages: [],
+      lookBenchmarkProfile: null,
+      fitBenchmarkProfile: null,
+    };
+  }
+
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) return JSON.parse(stored);
+    if (stored) {
+      const parsed = JSON.parse(stored) as Partial<VibeProfile> & {
+        referenceImages?: string[];
+      };
+
+      return {
+        // Gracefully migrate older single-bucket configs.
+        lookReferenceImages: Array.isArray(parsed.lookReferenceImages)
+          ? parsed.lookReferenceImages
+          : Array.isArray(parsed.referenceImages)
+            ? parsed.referenceImages
+            : [],
+        fitReferenceImages: Array.isArray(parsed.fitReferenceImages)
+          ? parsed.fitReferenceImages
+          : [],
+        lookBenchmarkProfile:
+          typeof parsed.lookBenchmarkProfile === "string"
+            ? parsed.lookBenchmarkProfile
+            : null,
+        fitBenchmarkProfile:
+          typeof parsed.fitBenchmarkProfile === "string"
+            ? parsed.fitBenchmarkProfile
+            : null,
+      };
+    }
   } catch {}
-  return { description: "", referenceImages: [] };
+
+  return {
+    lookReferenceImages: [],
+    fitReferenceImages: [],
+    lookBenchmarkProfile: null,
+    fitBenchmarkProfile: null,
+  };
 }
 
 export default function Home() {
   const { videoRef, status: cameraStatus, error: cameraError } = useCamera();
+  const requestIdRef = useRef(0);
 
   const [appState, setAppState] = useState<AppState>("camera");
-  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(
+    null
+  );
   const [vibeSettingsOpen, setVibeSettingsOpen] = useState(false);
-  const [vibeProfile, setVibeProfile] = useState<VibeProfile>({
-    description: "",
-    referenceImages: [],
-  });
+  const [vibeProfile, setVibeProfile] = useState<VibeProfile>(loadVibeProfile);
 
   const cameraActive = cameraStatus === "active";
 
-  // Pose detection — runs when camera is active, provides bounding boxes
   const { boxes, ready: poseReady } = usePoseDetection({
     videoRef,
     enabled: cameraActive,
   });
+  const cropInsets = useMemo(() => getCropInsetDescriptors(boxes), [boxes]);
 
-  // Gesture triggered callback — fires when peace sign held for 1.5s
+  const beginAnalyzing = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const capture = captureFrame(video);
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
+    setAnalysisResult(null);
+    setAppState("analyzing");
+
+    if (!capture) {
+      setAnalysisResult(getMockAnalysis(vibeProfile));
+      return;
+    }
+
+    void requestAnalysis(capture, vibeProfile)
+      .then((result) => {
+        if (requestIdRef.current !== requestId) return;
+        setAnalysisResult(result);
+      })
+      .catch((error) => {
+        console.warn("Fitcheck AI request failed, falling back to preview:", error);
+        if (requestIdRef.current !== requestId) return;
+        setAnalysisResult(getMockAnalysis(vibeProfile));
+      });
+  }, [videoRef, vibeProfile]);
+
   const handleGestureTriggered = useCallback(() => {
     if (appState !== "camera") return;
-    setTimeout(() => setAppState("analyzing"), 400);
-  }, [appState]);
+    setTimeout(beginAnalyzing, 400);
+  }, [appState, beginAnalyzing]);
 
-  // Gesture detection — runs only in camera state
   const {
     gestureState,
     holdProgress,
-    ready: gestureReady,
+    handLandmarks,
     reset: resetGesture,
   } = useGestureDetection({
     videoRef,
@@ -64,16 +212,6 @@ export default function Home() {
     onTriggered: handleGestureTriggered,
   });
 
-  // Video dimensions for detection canvas coordinate mapping
-  const videoWidth = videoRef.current?.videoWidth ?? 0;
-  const videoHeight = videoRef.current?.videoHeight ?? 0;
-
-  // Load vibe profile from localStorage
-  useEffect(() => {
-    setVibeProfile(loadVibeProfile());
-  }, []);
-
-  // Reset gesture detection when returning to camera
   useEffect(() => {
     if (appState === "camera") {
       resetGesture();
@@ -82,50 +220,66 @@ export default function Home() {
 
   const handleFallbackCapture = useCallback(() => {
     if (appState !== "camera") return;
-    setAppState("analyzing");
-  }, [appState]);
+    beginAnalyzing();
+  }, [appState, beginAnalyzing]);
 
   const handleAnalysisComplete = useCallback(() => {
-    const result = getMockAnalysis();
-    setAnalysisResult(result);
     setAppState("results");
   }, []);
 
   const handleRetry = useCallback(() => {
+    requestIdRef.current += 1;
     setAnalysisResult(null);
     setAppState("camera");
   }, []);
 
-  const handleSaveVibe = useCallback((profile: VibeProfile) => {
-    setVibeProfile(profile);
+  const handleSaveVibe = useCallback(async (profile: VibeProfile) => {
+    requestIdRef.current += 1;
+    const generatedProfiles =
+      profile.lookReferenceImages.length === 0 &&
+      profile.fitReferenceImages.length === 0
+        ? {
+            lookBenchmarkProfile: null,
+            fitBenchmarkProfile: null,
+          }
+        : await requestBenchmarkProfiles({
+            lookReferenceImages: profile.lookReferenceImages,
+            fitReferenceImages: profile.fitReferenceImages,
+          });
+
+    const nextProfile: VibeProfile = {
+      ...profile,
+      ...generatedProfiles,
+    };
+
+    setVibeProfile(nextProfile);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextProfile));
     } catch {}
+
+    setAnalysisResult(null);
+    setAppState("camera");
   }, []);
 
   return (
     <div className="fixed inset-0 overflow-hidden">
-      {/* z-0: Persistent camera — always on */}
       <CameraBackground
         videoRef={videoRef}
         status={cameraStatus}
         error={cameraError}
       />
 
-      {/* z-10: Red bounding boxes around clothing regions */}
       <DetectionCanvas
         boxes={boxes}
-        videoWidth={videoWidth}
-        videoHeight={videoHeight}
+        handLandmarks={handLandmarks}
+        gestureState={gestureState}
+        videoRef={videoRef}
       />
 
-      {/* z-15: Zoomed crop thumbnails of detected clothing */}
-      <CropInsets boxes={boxes} videoRef={videoRef} />
+      <CropInsets boxes={boxes} insets={cropInsets} videoRef={videoRef} />
 
-      {/* z-20: Ambient HUD — always visible */}
       <HudOverlay />
 
-      {/* z-20: Gesture prompt — visible in camera state */}
       <AnimatePresence>
         {appState === "camera" && cameraActive && (
           <GesturePrompt
@@ -137,30 +291,36 @@ export default function Home() {
         )}
       </AnimatePresence>
 
-      {/* z-25: Analyzing overlay — semi-transparent on camera */}
       <AnimatePresence>
         {appState === "analyzing" && (
-          <AnalyzingOverlay onComplete={handleAnalysisComplete} />
+          <AnalyzingOverlay
+            result={analysisResult}
+            onComplete={handleAnalysisComplete}
+          />
         )}
       </AnimatePresence>
 
-      {/* z-30: Results HUD — scores overlaid on camera */}
       <AnimatePresence>
         {appState === "results" && analysisResult && (
-          <ResultsHud result={analysisResult} onRetry={handleRetry} />
+          <ResultsHud
+            result={analysisResult}
+            onRetry={handleRetry}
+            resumeFromPreview
+          />
         )}
       </AnimatePresence>
 
-      {/* Vibe config button — top right, above HUD */}
-      <button
-        onClick={() => setVibeSettingsOpen(true)}
-        className="fixed top-2 right-24 z-30 font-mono text-[8px] text-foreground/30 hover:text-foreground/60 transition-colors uppercase tracking-wider pointer-events-auto"
-      >
-        [VIBE]
-      </button>
+      {!vibeSettingsOpen && (
+        <button
+          onClick={() => setVibeSettingsOpen(true)}
+          className="pointer-events-auto fixed bottom-8 right-8 z-40 border border-white/90 bg-[rgba(3,8,22,0.72)] px-5 py-2.5 font-mono text-[9px] uppercase tracking-[0.26em] text-foreground/90 backdrop-blur-sm transition-colors hover:bg-[rgba(3,8,22,0.92)] hover:text-white"
+        >
+          Look + Fit Config
+        </button>
+      )}
 
-      {/* z-50: Vibe settings panel */}
       <VibeSettings
+        key={vibeSettingsOpen ? "vibe-open" : "vibe-closed"}
         open={vibeSettingsOpen}
         onClose={() => setVibeSettingsOpen(false)}
         profile={vibeProfile}
