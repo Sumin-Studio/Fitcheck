@@ -1,68 +1,118 @@
-# Fit Check — Design
+# Fitcheck Design System
 
-## Visual Direction
-Fashion surveillance scanner aesthetic — warm film-tone camera feed with red detection overlays, ID codes, and crop insets. The app looks like a high-tech fashion analysis system: always-on camera with body tracking bounding boxes, HUD data readouts, and scores revealed as overlay elements. Think military targeting system meets fashion editorial. The camera IS the app — it never stops.
+## Aesthetic
 
-## Colour Palette
-- Background: `--background` — #0a0a0a
-- Foreground: `--foreground` — #f5f0e8 (warm cream)
-- Primary/Accent: `--primary` — #ef4444 (red)
-- Muted text: `--muted-foreground` — #a09080 (warm gray)
-- Border: `--border` — rgba(239, 68, 68, 0.25) (red tint)
-- Card/panels: `--card` — rgba(0, 0, 0, 0.6)
-- Film filter on camera: `sepia(0.12) contrast(1.05) brightness(1.02) saturate(1.1)`
-- Rank SS: #fbbf24 (gold)
-- Rank S: #a78bfa (violet)
-- Rank A: #ef4444 (red)
-- Rank B: #60a5fa (blue)
-- Rank C: #fb923c (orange)
-- Rank D: #f87171 (light red)
+Retro-futuristic surveillance terminal. Dark, minimal, monochromatic with a single electric-blue accent. CRT-inspired effects (phosphor glow, scan sweep, vignette) ground everything in a lo-fi tech aesthetic. Glass panels float over a camera feed.
+
+---
+
+## Color
+
+| Token | Value | Role |
+|---|---|---|
+| `background` | `#05070c` | Body / base layer |
+| `foreground` | `#f8fbff` | Primary text (cool white) |
+| `primary` | `#0035e8` | Accent, labels, focus rings, glow source |
+| `card` | `rgba(3,8,22,0.84)` | Floating panels |
+| `popover` | `rgba(3,8,22,0.92)` | Dense modals |
+| `border` | `rgba(255,255,255,0.18)` | Default panel borders |
+| `muted-foreground` | `#9aa4b5` | Secondary / disabled text |
+
+**Rules:**
+- One accent color only: `#0035e8`. It appears on labels, chips, focus rings, interactive elements.
+- Red, green, orange, and other hues are not part of the palette. Error states use blue tones, not red.
+- Text opacity is the primary way to express hierarchy: `/96` (primary) → `/72` → `/52` → `/40` → `/36`.
+- Border opacity: `white/14`–`white/25` for panel dividers; `white/90` reserved for high-contrast targeting UI only (crop frames, bounding boxes).
+
+---
 
 ## Typography
-- Pixel headings: Press Start 2P — titles, scores, rank letters, key labels
-- Body/monospace: Geist Mono — commentary, data codes, HUD text, status messages
-- Dense small text (7-10px) for ambient data codes
 
-## Spacing & Radius
-- Base unit: 4px (Tailwind default scale)
-- Border radius: near-zero (`--radius: 0.125rem`) for sharp, technical feel
-- Overlays use `bg-black/50 backdrop-blur-sm`
+Two fonts, strictly separated by function:
 
-## Architecture — Layer Stack
-The UI is a flat stack of overlays on the persistent camera feed:
-```
-z-0    CameraBackground    <video> always on, warm CSS filter, full-screen
-z-10   DetectionCanvas     <canvas> red bounding boxes around clothing regions
-z-[15] CropInsets          Zoomed thumbnails of detected clothing areas
-z-20   HudOverlay          Top bar, side data codes, corner brackets — always visible
-z-20   GesturePrompt       Bottom-center peace sign instruction + progress ring
-z-[25] AnalyzingOverlay    Semi-transparent scanning state (conditional)
-z-30   ResultsHud          Category scores + rank as HUD elements (conditional)
-z-50   VibeSettings        Slide-in panel
-```
+| Font | Variable | Purpose |
+|---|---|---|
+| **Geist Mono** | `font-mono` | All body text, labels, UI copy |
+| **Press Start 2P** | `font-[var(--font-pixel)]` | Impact moments: scores, ranks, time display |
 
-## Key Components
-- **CameraBackground**: Full-screen `<video>` with warm film filter, never unmounts
-- **DetectionCanvas**: Red bounding boxes around torso/lower/feet with corner accents and ID labels
-- **CropInsets**: Zoomed thumbnails extracted from video at detected clothing regions
-- **HudOverlay**: Ambient data — top bar (codes, timestamp), right-side scrolling data codes, corner frame brackets, system label
-- **GesturePrompt**: Peace sign instruction with SVG progress ring, tap fallback
-- **AnalyzingOverlay**: Semi-transparent overlay with cycling status messages and progress bar
-- **ResultsHud**: Category scores as stacked stat readouts (left), commentary (right), center rank reveal
-- **VibeSettings**: Slide-in panel for reference images and vibe description
+**Rules:**
+- `uppercase` on nearly all labels.
+- Letter-spacing `tracking-[0.22em]`–`tracking-[0.34em]` — always wide.
+- Font sizes: `text-[7px]`–`text-[14px]` for labels; pixel font scales higher for display use.
+- No serif, no display sans, no system font.
 
-## Interactions
-- **Peace sign gesture**: Hold victory sign for 1.5s to trigger scan (MediaPipe GestureRecognizer)
-- **Tap fallback**: "or tap to scan" button if gesture fails
-- **Score reveal**: Sequential category animation with flickering score counter
-- **Rank reveal**: Dramatic scale/rotate entrance with color glow
+---
 
-## ML Models (MediaPipe)
-- **PoseLandmarker** (lite, GPU): Every frame — body tracking for bounding boxes
-- **GestureRecognizer** (GPU): Every 3rd frame — peace sign detection
+## Border Radius
 
-## Screens
-- `/` — Single-page app, single state machine:
-  1. **Camera** (idle): Live feed + HUD + detection boxes + gesture prompt
-  2. **Analyzing**: Semi-transparent overlay on camera with progress
-  3. **Results**: Scores + rank as HUD overlays on camera, retry button
+`--radius: 0.125rem` (2px). Effectively square. The system is intentionally sharp.
+
+- `rounded` / `rounded-sm` → 2px or less
+- `rounded-full` → circles only (slider thumbs, icon badges)
+- `rounded-xl` and above → not used in this system
+
+---
+
+## Borders & Opacity Scale
+
+Panel borders use low-opacity white, not solid colors:
+
+| Context | Class |
+|---|---|
+| Standard panel divider | `border-white/14`–`border-white/25` |
+| Secondary / subtle | `border-foreground/16` |
+| High-contrast UI indicator (crop frame, bbox) | `border-white/90` |
+| Dashed upload target | `border-dashed border-white/22` |
+
+---
+
+## Backgrounds & Glass
+
+Panels are semi-transparent with backdrop blur:
+
+- Float panels: `bg-black/28`–`bg-black/32 backdrop-blur`
+- Card panels: `bg-[rgba(3,8,22,0.84)]`
+- Modal backdrops: `bg-[rgba(3,8,22,0.68)] backdrop-blur-[2px]`
+- Blue chips/labels: `bg-[#0035e8]/70`
+- Subtle fill: `bg-white/4`–`bg-white/8`
+
+---
+
+## Animation
+
+| Effect | Implementation |
+|---|---|
+| Scan line sweep | `.scan-sweep` — vertical top→bottom, 4s loop |
+| Phosphor pulse | `.pulse-glow` — box-shadow bloom, 2s loop |
+| CRT flicker | `.flicker` — rapid opacity oscillation, 0.1s |
+| Cursor blink | `.blink-cursor::after` — "█" character, 1s step-end |
+| Lock flash | `.lock-flash` — blue bg flash, 0.4s forwards |
+| Panel entry | Framer Motion spring: `damping 30, stiffness 300` |
+| Fade entry | `duration: 0.22, opacity 0→1` |
+
+Framer Motion handles all enter/exit transitions. CSS keyframes handle ambient/looping effects.
+
+---
+
+## Z-Index Layering
+
+| Layer | z-index | Component |
+|---|---|---|
+| Camera feed | 0 | `camera-background` |
+| Detection canvas | 10 | `detection-canvas` |
+| Crop insets | 15 | `crop-insets` |
+| HUD / gesture | 20 | `hud-overlay`, `gesture-prompt` |
+| Analyzing overlay | 25 | `analyzing-overlay` |
+| Results panel | 30 | `results-hud` |
+| Settings backdrop | 40 | `vibe-settings` backdrop |
+| Settings panel | 50 | `vibe-settings` panel |
+| Vignette | 9998 | `body::before` |
+
+---
+
+## Spacing
+
+No custom scale — standard Tailwind spacing used consistently:
+- Gaps: `gap-1`–`gap-4`
+- Padding: `px-5 py-4` for panel headers/footers; `px-5 py-5` for scrollable content
+- Component internal padding: `p-3`–`p-5`

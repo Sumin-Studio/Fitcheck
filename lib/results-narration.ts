@@ -5,12 +5,6 @@ export interface ResultsNarration {
   summary: string;
 }
 
-const CATEGORY_INTROS: Record<string, string> = {
-  looks: "looks-wise",
-  fit: "the fit is",
-  environment: "weather-wise",
-};
-
 function normalizeText(text: string) {
   const normalized = text
     .replace(/[\u201C\u201D]/g, '"')
@@ -31,9 +25,13 @@ function firstSentence(text: string) {
   return (match?.[0] ?? normalized).replace(/[.!?]+$/, "");
 }
 
-function categoryClause(category: CategoryResult) {
-  const intro = CATEGORY_INTROS[category.key] ?? category.label.toLowerCase();
-  return `${intro}, ${firstSentence(category.commentary).toLowerCase()}`;
+function toSingleSentence(text: string) {
+  const first = firstSentence(text).trim();
+  return first ? `${first}.` : "";
+}
+
+function shortClause(category: CategoryResult) {
+  return firstSentence(category.commentary).toLowerCase();
 }
 
 function getStrongestCategory(categories: CategoryResult[]) {
@@ -47,7 +45,7 @@ function getWeakestCategory(categories: CategoryResult[]) {
 export function buildResultsNarration(
   result: AnalysisResult
 ): ResultsNarration {
-  const modelSummary = normalizeText(result.spokenSummary ?? "");
+  const modelSummary = toSingleSentence(result.spokenSummary ?? "");
 
   if (modelSummary) {
     return {
@@ -58,10 +56,9 @@ export function buildResultsNarration(
 
   const strongest = getStrongestCategory(result.categories);
   const weakest = getWeakestCategory(result.categories);
-  const summary = [
-    normalizeText(result.overallSummary),
-    `${categoryClause(strongest)}, but ${categoryClause(weakest)}.`,
-  ].join(" ");
+  const summary = toSingleSentence(
+    `${firstSentence(result.overallSummary)} but ${shortClause(strongest)}, and ${shortClause(weakest)}`
+  );
 
   return {
     label: "FINAL READ",

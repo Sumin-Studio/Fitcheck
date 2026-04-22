@@ -186,9 +186,9 @@ export function VibeSettings({
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="fixed inset-y-0 right-0 z-50 flex w-96 flex-col border-l border-white/90 bg-[rgba(3,8,22,0.88)] backdrop-blur-md"
+            className="fixed inset-y-0 right-0 z-50 flex w-96 flex-col border-l border-white/18 bg-[rgba(3,8,22,0.88)] backdrop-blur-md"
           >
-            <div className="flex items-center justify-between border-b border-white/90 px-5 py-4">
+            <div className="flex items-center justify-between border-b border-white/18 px-5 py-4">
               <div className="flex flex-col gap-1">
                 <div className="inline-block bg-[#0035e8]/70 px-2 py-0.5 font-mono text-[8px] uppercase tracking-[0.32em] text-white">
                   Look + Fit Config
@@ -233,15 +233,15 @@ export function VibeSettings({
               />
 
               {saveError && (
-                <div className="border border-red-400/40 bg-red-500/8 p-3">
-                  <p className="font-mono text-[10px] leading-relaxed text-red-200/88">
+                <div className="border border-primary/40 bg-primary/8 p-3">
+                  <p className="font-mono text-[10px] leading-relaxed text-foreground/72">
                     {saveError}
                   </p>
                 </div>
               )}
             </div>
 
-            <div className="border-t border-white/90 px-5 py-4">
+            <div className="border-t border-white/18 px-5 py-4">
               <button
                 onClick={handleSave}
                 disabled={isSaving}

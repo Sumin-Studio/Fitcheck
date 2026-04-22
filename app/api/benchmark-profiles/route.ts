@@ -4,9 +4,11 @@ import {
   sanitizeBenchmarkProfile,
   type BenchmarkProfileOutput,
 } from "@/lib/benchmark-profiles";
+import { recordBenchmarkProfileSnapshot } from "@/lib/supabase/persistence";
 import type { VibeProfile } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const OPENAI_MODEL = "gpt-4.1-mini";
@@ -195,7 +197,21 @@ export async function POST(request: Request) {
     );
   }
 
+  const profile = sanitizeBenchmarkProfile(parsed);
+
+  try {
+    await recordBenchmarkProfileSnapshot({
+      fitBenchmarkProfile: profile.fitBenchmarkProfile,
+      fitReferenceCount: fitImages.length,
+      lookBenchmarkProfile: profile.lookBenchmarkProfile,
+      lookReferenceCount: lookImages.length,
+      model: OPENAI_MODEL,
+    });
+  } catch (error) {
+    console.error("Failed to persist benchmark profile snapshot:", error);
+  }
+
   return NextResponse.json({
-    profile: sanitizeBenchmarkProfile(parsed),
+    profile,
   });
 }

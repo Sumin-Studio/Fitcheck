@@ -4,6 +4,7 @@ import {
   toAnalysisResult,
   type FitcheckModelOutput,
 } from "@/lib/fitcheck-analysis";
+import { recordFitcheckAnalysis } from "@/lib/supabase/persistence";
 import type {
   AnalysisResult,
   VibeProfile,
@@ -11,6 +12,7 @@ import type {
 } from "@/lib/types";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const OPENAI_MODEL = "gpt-4.1-mini";
@@ -180,18 +182,33 @@ function extractOutputText(payload: unknown) {
   return null;
 }
 
+function normalizeNarrationText(text: string) {
+  return text
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^"+|"+$/g, "");
+}
+
+function toSingleSentence(text: string) {
+  const normalized = normalizeNarrationText(text);
+  const match = normalized.match(/^.+?[.!?](?=\s|$)/);
+  const first = (match?.[0] ?? normalized).replace(/[.!?]+$/, "").trim();
+
+  return first ? `${first}.` : "";
+}
+
 function buildNarrationPrompt(result: AnalysisResult) {
   return [
-    "You write one very short spoken recap for a fashion fitcheck result.",
-    "Write like a blunt, judgey friend reacting out loud after one look.",
-    "Keep it sharp, casual, slightly shady, and natural for text-to-speech.",
-    "It should sound spontaneous, not theatrical, scripted, or overly written.",
+    "You write one tiny spoken reaction for a fashion fitcheck result.",
+    "Write like a blunt friend reacting out loud after one look.",
+    "It must sound natural, casual, and real. Not scripted, not theatrical, not overly clever.",
     "No pet names, no catchphrases, no recurring opener, and no lines like okay doll, babe, bestie, girl, or diva.",
-    "Do not list each category one by one.",
-    "Do not mention the numeric score or the rank.",
-    "Fold the main win and main flaw into one compact overall read.",
-    "Write only 1 or 2 short sentences, about 12 to 32 words total.",
-    "Use simple spoken language. No deep explanation, no dramatic setup, no fake monologue energy.",
+    "Do not list categories. Do not mention the numeric score or the rank.",
+    "Give just the main vibe: what is working and what is not.",
+    "Write exactly 1 short sentence.",
+    "Hard cap: 6 to 16 words total.",
+    "Use plain spoken language. No setup, no explanation, no monologue energy.",
     "No bullets, no markdown, no emojis, no quotation marks, no labels.",
     "Return plain text only.",
     `Result JSON: ${JSON.stringify(result)}`,
@@ -210,7 +227,13 @@ async function requestNarrationSummary(
     },
     body: JSON.stringify({
       model: OPENAI_NARRATION_MODEL,
-      max_output_tokens: 80,
+      max_output_tokens: 50,
+      reasoning: {
+        effort: "minimal",
+      },
+      text: {
+        verbosity: "low",
+      },
       input: [
         {
           role: "user",
@@ -236,7 +259,8 @@ async function requestNarrationSummary(
     return null;
   }
 
-  return outputText.trim().replace(/\s+/g, " ");
+  const singleSentence = toSingleSentence(outputText);
+  return singleSentence || null;
 }
 
 export async function POST(request: Request) {
@@ -334,10 +358,23 @@ export async function POST(request: Request) {
     () => null
   );
 
+  const responseResult = {
+    ...result,
+    spokenSummary: spokenSummary ?? undefined,
+  };
+
+  try {
+    await recordFitcheckAnalysis({
+      model: OPENAI_MODEL,
+      profile: body.profile,
+      result: responseResult,
+      weather,
+    });
+  } catch (error) {
+    console.error("Failed to persist fitcheck analysis:", error);
+  }
+
   return NextResponse.json({
-    result: {
-      ...result,
-      spokenSummary: spokenSummary ?? undefined,
-    },
+    result: responseResult,
   });
 }

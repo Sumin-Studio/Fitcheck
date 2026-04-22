@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import type { AppState, AnalysisResult, VibeProfile } from "@/lib/types";
-import { getMockAnalysis } from "@/lib/mock-data";
 import { getCropInsetDescriptors } from "@/lib/crop-insets";
 import { useCamera } from "@/hooks/use-camera";
 import { usePoseDetection } from "@/hooks/use-pose-detection";
@@ -157,6 +156,7 @@ export default function Home() {
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(
     null
   );
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [vibeSettingsOpen, setVibeSettingsOpen] = useState(false);
   const [vibeProfile, setVibeProfile] = useState<VibeProfile>(loadVibeProfile);
 
@@ -177,10 +177,12 @@ export default function Home() {
     requestIdRef.current = requestId;
 
     setAnalysisResult(null);
+    setAnalysisError(null);
     setAppState("analyzing");
 
     if (!capture) {
-      setAnalysisResult(getMockAnalysis(vibeProfile));
+      setAppState("camera");
+      setAnalysisError("Could not capture a frame. Try the fitcheck again.");
       return;
     }
 
@@ -190,9 +192,11 @@ export default function Home() {
         setAnalysisResult(result);
       })
       .catch((error) => {
-        console.warn("Fitcheck AI request failed, falling back to preview:", error);
+        console.warn("Fitcheck AI request failed:", error);
         if (requestIdRef.current !== requestId) return;
-        setAnalysisResult(getMockAnalysis(vibeProfile));
+        setAnalysisResult(null);
+        setAppState("camera");
+        setAnalysisError("Fitcheck analysis failed. Try again in a moment.");
       });
   }, [videoRef, vibeProfile]);
 
@@ -230,6 +234,7 @@ export default function Home() {
   const handleRetry = useCallback(() => {
     requestIdRef.current += 1;
     setAnalysisResult(null);
+    setAnalysisError(null);
     setAppState("camera");
   }, []);
 
@@ -258,6 +263,7 @@ export default function Home() {
     } catch {}
 
     setAnalysisResult(null);
+    setAnalysisError(null);
     setAppState("camera");
   }, []);
 
@@ -307,6 +313,30 @@ export default function Home() {
             onRetry={handleRetry}
             resumeFromPreview
           />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {analysisError && appState === "camera" && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            className="pointer-events-auto fixed bottom-8 left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 border border-[#ff6b6b]/30 bg-[rgba(34,6,10,0.9)] px-4 py-3 text-center shadow-[0_18px_60px_rgba(0,0,0,0.42)] backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#ffd3d3]">
+                {analysisError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setAnalysisError(null)}
+                className="shrink-0 border border-white/14 bg-white/6 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-foreground/88 transition-colors hover:bg-white/10"
+              >
+                Dismiss
+              </button>
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
 

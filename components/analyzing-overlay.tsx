@@ -364,7 +364,7 @@ export function AnalyzingOverlay({
                   </motion.p>
 
                   <motion.p
-                    className="rounded-full border border-white/14 bg-white/8 px-4 py-1 font-mono text-[8px] uppercase tracking-[0.26em] text-primary/76"
+                    className="border border-white/14 bg-white/8 px-4 py-1 font-mono text-[8px] uppercase tracking-[0.26em] text-primary/76"
                     animate={{
                       opacity: readyToReveal ? 0.72 + revealProgress * 0.28 : 0.72,
                     }}

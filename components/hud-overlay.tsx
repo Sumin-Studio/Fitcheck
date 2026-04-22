@@ -140,7 +140,7 @@ export function HudOverlay() {
           <span className="font-[var(--font-pixel)] text-[14px] text-foreground/92">
             {timestamp.time}
           </span>
-          <div className="flex items-center gap-2 font-mono text-[13px] uppercase tracking-[0.16em] text-foreground/62">
+          <div className="flex items-center gap-2 font-mono text-[13px] uppercase tracking-[0.22em] text-foreground/62">
             <span>{timestamp.weekday}</span>
             <span className="text-foreground/35">/</span>
             <span>{timestamp.date}</span>
@@ -197,11 +197,11 @@ function WeatherHud({ weather }: { weather: WeatherSnapshot }) {
             {weather.temperature}
             &deg;C
           </span>
-          <span className="font-mono text-[12px] uppercase tracking-[0.14em] text-foreground/58">
+          <span className="font-mono text-[12px] uppercase tracking-[0.22em] text-foreground/58">
             {weather.location}
           </span>
         </div>
-        <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.12em] text-foreground/52">
+        <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.22em] text-foreground/52">
           {label} / {weather.windSpeed} kmh / {weather.humidity}% rh
         </div>
       </div>

@@ -301,7 +301,7 @@ export function ResultsHud({
                 <motion.p
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  className="font-mono text-[8px] uppercase tracking-[0.34em] text-foreground/42"
+                  className="font-[var(--font-pixel)] text-[8px] uppercase tracking-[0.34em] text-foreground/42"
                 >
                   Overall Rank
                 </motion.p>
